@@ -3,9 +3,12 @@ const multer = require('multer');
 const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 
 const app = express();
 const PORT = 8000;
+const UPLOAD_DIR = path.join(__dirname, 'uploads');
 
 const LAUNCH_ARGS = [
                 "--disable-dev-shm-usage",
@@ -33,10 +36,13 @@ function launchBrowser() {
 
 // Configure Multer for file storage
 const storage = multer.diskStorage({
-    destination: './uploads/',
+    destination: (req, file, cb) => {
+        fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+        cb(null, UPLOAD_DIR);
+    },
     filename: (req, file, cb) => {
         const ext = path.extname(file.originalname);
-        cb(null, `${file.fieldname}-${Date.now()}${ext}`);
+        cb(null, `${file.fieldname}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`);
     }
 });
 
@@ -49,50 +55,40 @@ app.get('/', (req, res) => {
 });
 
 app.post('/upload/:width/:height', upload.single('file'), async (req, res) => {
+    const file = req.file;
+    const filePath = file && file.path;
+    let browser;
     try {
-        const { width, height } = req.params;
-        const file = req.file;
+        const width = parseInt(req.params.width);
+        const height = parseInt(req.params.height);
 
-        // Validation: Check if file exists and is HTML
-        if (!file || !file.originalname.endsWith('.html')) {
+        // Validation: Check dimensions and that the upload is an HTML file
+        if (!width || !height || width < 1 || height < 1) {
+            return res.status(400).send("Provide numeric width and height.");
+        }
+        if (!file || !file.originalname.toLowerCase().endsWith('.html')) {
             return res.status(400).send("Please upload a valid .html file.");
         }
 
-        const filePath = path.join(__dirname, 'uploads', file.filename);
-
-        const browser = await launchBrowser();
-
+        browser = await launchBrowser();
         const page = await browser.newPage();
+        await page.setViewport({ width, height });
+        await page.goto(pathToFileURL(filePath).href, { waitUntil: 'networkidle0', timeout: 30000 });
 
-        // Set viewport size
-        await page.setViewport({ width: parseInt(width), height: parseInt(height) });
-
-        // Load the uploaded HTML file
-        const absolutePath = `file://${filePath}`;
-        await page.goto(absolutePath, { waitUntil: 'networkidle0' });
-
-        // Take screenshot as a Buffer
         const screenshotBuffer = await page.screenshot({
             type: 'png',
             fullPage: false,
             captureBeyondViewport: false
         });
 
-        // Close browser
-        await browser.close();
-
-        // Clean up the uploaded HTML file
-        if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-        }
-
-        // Send the image buffer back to the client
         res.set('Content-Type', 'image/png');
         res.send(screenshotBuffer);
-
     } catch (error) {
         console.error(error);
         res.status(500).send("Internal Server Error");
+    } finally {
+        if (browser) await browser.close().catch(() => {});
+        if (filePath) fs.rmSync(filePath, { force: true });
     }
 });
 
@@ -135,7 +131,7 @@ app.post('/screenshot/:width/:height', async (req, res) => {
         console.error(error);
         res.status(500).send("Internal Server Error");
     } finally {
-        if (browser) await browser.close();
+        if (browser) await browser.close().catch(() => {});
     }
 });
 
