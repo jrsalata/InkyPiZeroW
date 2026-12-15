@@ -47,9 +47,11 @@ There are numerous ways to host a node webserver. I will leave that as an exerci
 
 The setup for InkyPiZeroW is pretty much the same as the base project so I will redirect you there for most of the installation and configuration process.
 
-The _one_ important exception is within `src/utils/image_utils.py`
+The _one_ important exception is the backend address. By default the Pi looks for the backend at `http://127.0.0.1:8000`. To point it at your backend, set `INKYPI_RENDERER_URL` in the `.env` file in the InkyPi project root on the Pi (the same file the API Keys page edits), then restart the service:
 
-**Line 117 needs to be changed with the ip address or url to your backend.**
+```
+INKYPI_RENDERER_URL=http://<backend-ip>:8000
+```
 
 Good luck! And if you find any issues or improvements, please submit an issue. I don't know how well maintained this will be, but maybe other people would find it useful.
 
